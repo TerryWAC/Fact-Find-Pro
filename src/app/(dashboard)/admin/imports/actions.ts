@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { getSessionUser, isAdmin } from '@/lib/auth'
-import { requestOrigin } from '@/lib/auth-origin'
+import { outboundOrigin } from '@/lib/auth-origin'
 import { inviteAdviser, nextUninvitedProfileIds } from '@/lib/adviser-activation'
 import { retirementNoticeProgress, sendRetirementNotice } from '@/lib/adviser-notices'
 import { emailOutcome } from '@/lib/email/outcome'
@@ -58,7 +58,7 @@ export async function inviteAdviserAction(profileId: string): Promise<InviteActi
   if (!session) return { ok: false, error: 'You do not have permission to do that.' }
   if (!/^[0-9a-f-]{36}$/i.test(profileId)) return { ok: false, error: 'Unknown adviser.' }
 
-  const result = await inviteAdviser(profileId, session.id, await requestOrigin())
+  const result = await inviteAdviser(profileId, session.id, await outboundOrigin())
   revalidatePath('/admin/imports', 'layout')
   if (!result.ok) return { ok: false, error: result.error }
 
@@ -80,7 +80,7 @@ export async function inviteBatchAction(exclude: string[] = []): Promise<InviteB
   const session = await requireAdminSession()
   if (!session) return { ok: false, error: 'You do not have permission to do that.', sent: 0, failed: 0, remaining: 0, failedIds: [], notes: [] }
 
-  const origin = await requestOrigin()
+  const origin = await outboundOrigin()
   const skip = excludedIds(exclude)
   const { ids: candidates, remaining } = await nextUninvitedProfileIds(BATCH_SIZE + skip.size)
   const ids = candidates.filter((id) => !skip.has(id)).slice(0, BATCH_SIZE)
@@ -117,7 +117,7 @@ export async function noticeBatchAction(exclude: string[] = []): Promise<InviteB
   const session = await requireAdminSession()
   if (!session) return { ok: false, error: 'You do not have permission to do that.', sent: 0, failed: 0, remaining: 0, failedIds: [], notes: [] }
 
-  const origin = await requestOrigin()
+  const origin = await outboundOrigin()
   const skip = excludedIds(exclude)
   const progress = await retirementNoticeProgress()
   const pending = progress.pending.filter((recipient) => !skip.has(recipient.id))

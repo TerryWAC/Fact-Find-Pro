@@ -1,6 +1,8 @@
 import 'server-only'
 
 import { headers } from 'next/headers'
+import { PRODUCTION_ORIGIN } from '@/lib/constants'
+import { resolveOutboundOrigin } from '@/lib/outbound-origin'
 import { getBaseUrl } from '@/lib/utils'
 
 /**
@@ -28,6 +30,24 @@ export async function requestOrigin(): Promise<string> {
     // Called outside a request scope — fall through to the configured URL.
   }
   return getBaseUrl()
+}
+
+/**
+ * The origin for links an admin emails or hands to someone else: activation
+ * links and the Version 1 retirement notice.
+ *
+ * These carry their own token rather than a PKCE cookie, so they do not need
+ * to return to the admin's host. They must not inherit it either: an admin
+ * signed in on a Vercel deployment address would send advisers to Vercel's
+ * team-only login. In production those addresses are swapped for the public
+ * product address; see src/lib/outbound-origin.ts.
+ */
+export async function outboundOrigin(): Promise<string> {
+  return resolveOutboundOrigin(await requestOrigin(), {
+    vercelEnv: process.env.VERCEL_ENV,
+    appUrl: process.env.NEXT_PUBLIC_APP_URL,
+    productionOrigin: PRODUCTION_ORIGIN,
+  })
 }
 
 /** Absolute URL of the auth callback on the requesting host, optionally with a `next` path. */
