@@ -163,3 +163,30 @@ test('expired links are replaced in bulk, only for advisers whose link ran out, 
   await expect(adviser.getByRole('heading', { name: 'Activate your FactFind Pro v2 account' })).toBeVisible()
   await adviserContext.close()
 })
+
+test('a prepared adviser who tries to sign up again is told to use their activation link', async ({ page }) => {
+  await page.request.post('http://127.0.0.1:45439/test/reset-activation')
+  const fillSignup = async (email: string) => {
+    await page.goto('/signup')
+    await page.getByLabel('Full name', { exact: true }).fill('Morgan Prepared')
+    await page.getByLabel('Company name', { exact: true }).fill('Morgan Financial')
+    await page.getByLabel('Email address', { exact: true }).fill(email)
+    await page.getByLabel('Phone number', { exact: true }).fill('07700900123')
+    await page.getByLabel('Password', { exact: true }).fill('Activate-Me-2026')
+    await page.getByLabel('Confirm password', { exact: true }).fill('Activate-Me-2026')
+    await page.getByRole('checkbox').check()
+    await page.getByRole('button', { name: /Create (my )?account/i }).click()
+  }
+
+  // Their account is already waiting: the form says what to do instead of failing obscurely.
+  await fillSignup('  Prepared@Example.Test ')
+  const message = page.getByText(/has already been set up for you/)
+  await expect(message).toBeVisible()
+  await expect(message).toContainText('Open the activation email we sent to this address')
+  await expect(message).toContainText('we will send you a fresh one')
+  await expect(page).toHaveURL(/\/signup$/)
+
+  // Anyone else goes down the ordinary sign-up path and never sees that message.
+  await fillSignup('someone.new@example.test')
+  await expect(page.getByText(/has already been set up for you/)).toHaveCount(0)
+})

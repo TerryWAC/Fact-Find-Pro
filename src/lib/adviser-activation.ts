@@ -3,6 +3,7 @@ import 'server-only'
 import { createAdminClient, hasAdminClient } from '@/lib/supabase/admin'
 import { sendEmail, type SendEmailResult } from '@/lib/email/send'
 import { stringFields } from '@/lib/adviser-directory'
+import { BRAND } from '@/lib/constants'
 import { LEGAL } from '@/lib/legal'
 import { formatDate } from '@/lib/utils'
 import {
@@ -156,6 +157,36 @@ export async function withdrawUndeliveredLinks(profileId: string): Promise<void>
     .is('used_at', null)
     .gt('expires_at', now)
 }
+
+/**
+ * True when this email belongs to a prepared adviser who has not activated yet.
+ *
+ * Those accounts can only be opened with an activation link. They already
+ * exist, unconfirmed and locked, so signing up again cannot finish, signing in
+ * is refused and a password reset goes nowhere. The sign-up form uses this to
+ * say what to do instead of leaving the adviser at a dead end. Any failure to
+ * check reads as "no", so ordinary sign-ups are never held up by it.
+ */
+export async function isPreparedAdviserEmail(email: string): Promise<boolean> {
+  const normalised = email.trim().toLowerCase()
+  if (!normalised || !hasAdminClient()) return false
+  try {
+    const admin = createAdminClient()
+    const { data, error } = await admin
+      .from('profiles')
+      .select('id')
+      .eq('email', normalised)
+      .eq('import_pending', true)
+      .eq('role', 'adviser')
+      .limit(1)
+    return !error && Boolean(data?.length)
+  } catch {
+    return false
+  }
+}
+
+/** Shown on sign-up when the email already has a prepared account waiting to be activated. */
+export const PREPARED_ACCOUNT_MESSAGE = `Your FactFind Pro v2 account has already been set up for you, so there is no need to sign up again. Open the activation email we sent to this address and use the link in it to choose your password. If the link has expired or you cannot find the email, contact ${BRAND.supportEmail} and we will send you a fresh one.`
 
 export type ActivationLookup =
   | { kind: 'invalid' | 'expired' | 'used' }

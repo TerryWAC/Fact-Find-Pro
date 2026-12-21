@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAdminRecipients, sendEmail } from '@/lib/email/send'
 import { forgotPasswordSchema, loginSchema, resetPasswordSchema, signupSchema } from '@/lib/validations'
 import { authCallbackUrl, requestOrigin } from '@/lib/auth-origin'
+import { isPreparedAdviserEmail, PREPARED_ACCOUNT_MESSAGE } from '@/lib/adviser-activation'
 import { isSupabaseConfigured, supabaseConfigMessage } from '@/lib/env'
 
 export interface ActionState {
@@ -126,6 +127,12 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
   }
 
   const { name, company_name, email, phone, password } = parsed.data
+
+  // A prepared adviser already has an account waiting, and only their
+  // activation link can open it. Say so rather than starting a second sign-up
+  // that cannot finish.
+  if (await isPreparedAdviserEmail(email)) return { error: PREPARED_ACCOUNT_MESSAGE }
+
   const supabase = await createClient()
 
   const { data, error } = await supabase.auth.signUp({
