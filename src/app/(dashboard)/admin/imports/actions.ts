@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { getSessionUser, isAdmin } from '@/lib/auth'
 import { outboundOrigin } from '@/lib/auth-origin'
-import { inviteAdviser, nextUninvitedProfileIds } from '@/lib/adviser-activation'
+import { inviteAdviser, nextExpiredInviteProfileIds, nextUninvitedProfileIds, withdrawUndeliveredLinks } from '@/lib/adviser-activation'
 import { retirementNoticeProgress, sendRetirementNotice } from '@/lib/adviser-notices'
 import { emailOutcome } from '@/lib/email/outcome'
 import { isThrottledError } from '@/lib/email/transport'
@@ -97,6 +97,49 @@ export async function inviteBatchAction(exclude: string[] = []): Promise<InviteB
       failed++
       failedIds.push(id)
       const error = result.error ?? result.email?.error ?? 'email not accepted'
+      notes.push(`${result.name ?? id}: ${error}`)
+      if (isThrottledError(error)) { throttled = true; break }
+    }
+    await pause(SEND_SPACING_MS)
+  }
+
+  revalidatePath('/admin/imports', 'layout')
+  const attempted = sent + failed
+  return { ok: true, sent, failed, failedIds, throttled, remaining: Math.max(0, remaining - skip.size - attempted), notes }
+}
+
+/**
+ * Sends a fresh link to the next batch of prepared advisers whose earlier link
+ * ran out before they used it. The admin screen calls this repeatedly until
+ * `remaining` is zero, exactly as it does for first invitations.
+ *
+ * Issuing the new link closes any earlier one. If the mail provider then does
+ * not accept the email, that new link is withdrawn too: the adviser never saw
+ * it, so they stay on this list and are emailed on the next run instead of
+ * showing as invited with a link nobody received.
+ */
+export async function reinviteExpiredBatchAction(exclude: string[] = []): Promise<InviteBatchResult> {
+  const session = await requireAdminSession()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.', sent: 0, failed: 0, remaining: 0, failedIds: [], notes: [] }
+
+  const origin = await outboundOrigin()
+  const skip = excludedIds(exclude)
+  const { ids: candidates, remaining } = await nextExpiredInviteProfileIds(BATCH_SIZE + skip.size)
+  const ids = candidates.filter((id) => !skip.has(id)).slice(0, BATCH_SIZE)
+  let sent = 0
+  let failed = 0
+  let throttled = false
+  const failedIds: string[] = []
+  const notes: string[] = []
+
+  for (const id of ids) {
+    const result = await inviteAdviser(id, session.id, origin)
+    if (result.ok && result.email?.ok && !result.email.skipped) sent++
+    else {
+      failed++
+      failedIds.push(id)
+      if (result.ok) await withdrawUndeliveredLinks(id)
+      const error = result.error ?? result.email?.error ?? (result.email?.skipped ? 'template is switched off' : 'email not accepted')
       notes.push(`${result.name ?? id}: ${error}`)
       if (isThrottledError(error)) { throttled = true; break }
     }

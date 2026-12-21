@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { SubmissionLoadError } from '@/components/submissions/submission-load-error'
 import { InviteAllButton } from '@/components/admin/invite-all-button'
 import { NoticeAllButton } from '@/components/admin/notice-all-button'
+import { ReinviteExpiredButton } from '@/components/admin/reinvite-expired-button'
 import { IMPORT_DECISIONS, importStatus } from '@/lib/adviser-directory'
 import { activationLabel, summariseActivation } from '@/lib/activation-status'
 import { retirementNoticeProgress } from '@/lib/adviser-notices'
@@ -72,8 +73,14 @@ export default async function AdviserDirectoryPage({ searchParams }: { searchPar
             ? 'Every prepared adviser has been sent an activation link. Open an adviser to resend one.'
             : `${activation.waiting} prepared ${activation.waiting === 1 ? 'adviser has' : 'advisers have'} not been invited yet. Each receives one email with a personal, single-use link to set a password, confirm their details and switch on their FactFind links. Accounts and links stay inactive until they do.`}
         </p>
+        {activation.expired > 0 && <p className="mt-2 text-muted-foreground" data-testid="expired-links-note">
+          {`${activation.expired} ${activation.expired === 1 ? 'adviser has' : 'advisers have'} not activated and ${activation.expired === 1 ? 'their link has' : 'their links have'} expired. They cannot activate until a fresh link is sent.`}
+        </p>}
       </div>
-      <InviteAllButton waiting={activation.waiting} />
+      <div className="flex flex-wrap items-center gap-3">
+        <ReinviteExpiredButton expired={activation.expired} />
+        <InviteAllButton waiting={activation.waiting} />
+      </div>
     </div>
     {notice.total > 0 && <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5 text-sm" data-testid="notice-panel">
       <div className="min-w-0 flex-1">

@@ -12,6 +12,7 @@ import {
   hashActivationToken,
   isWellFormedActivationToken,
 } from '@/lib/activation-token'
+import { expiredInviteIds } from '@/lib/activation-status'
 import type { ActivationValues } from '@/lib/validations'
 import type { AdviserImport, Profile } from '@/lib/supabase/database.types'
 
@@ -108,6 +109,52 @@ export async function nextUninvitedProfileIds(limit: number): Promise<{ ids: str
   const invitedIds = new Set((invited ?? []).map((row) => row.profile_id))
   const uninvited = candidateIds.filter((id) => pendingIds.has(id) && !invitedIds.has(id))
   return { ids: uninvited.slice(0, Math.max(0, limit)), remaining: uninvited.length }
+}
+
+/**
+ * Prepared advisers still waiting to activate whose most recent link ran out
+ * unused, oldest source rows first. Advisers who never had a link belong to
+ * `nextUninvitedProfileIds`; anyone holding a working link is left alone.
+ */
+export async function nextExpiredInviteProfileIds(limit: number): Promise<{ ids: string[]; remaining: number }> {
+  if (!hasAdminClient()) return { ids: [], remaining: 0 }
+  const admin = createAdminClient()
+
+  const { data: included } = await admin
+    .from('adviser_imports')
+    .select('profile_id, source_row')
+    .eq('decision', 'include')
+    .not('profile_id', 'is', null)
+    .order('source_row')
+  const candidateIds = (included ?? []).map((row) => row.profile_id).filter((id): id is string => Boolean(id))
+  if (candidateIds.length === 0) return { ids: [], remaining: 0 }
+
+  const [{ data: profiles }, { data: activations }] = await Promise.all([
+    admin.from('profiles').select('id, import_pending').in('id', candidateIds),
+    admin.from('adviser_activations').select('profile_id, sent_at, expires_at, used_at').in('profile_id', candidateIds),
+  ])
+  // A profile row that could not be read is not treated as pending here: this
+  // list decides who gets an email, so it only names advisers known to be waiting.
+  const known = new Set((profiles ?? []).map((row) => row.id))
+  const expired = expiredInviteIds(candidateIds.filter((id) => known.has(id)), profiles ?? [], activations ?? [])
+  return { ids: expired.slice(0, Math.max(0, limit)), remaining: expired.length }
+}
+
+/**
+ * Withdraws an adviser's unused, still-valid links. Used when a fresh link was
+ * issued but its email was not accepted by the mail provider: the adviser never
+ * saw that link, so it is closed and they stay on the list for the next run.
+ */
+export async function withdrawUndeliveredLinks(profileId: string): Promise<void> {
+  if (!hasAdminClient()) return
+  const admin = createAdminClient()
+  const now = new Date().toISOString()
+  await admin
+    .from('adviser_activations')
+    .update({ expires_at: now })
+    .eq('profile_id', profileId)
+    .is('used_at', null)
+    .gt('expires_at', now)
 }
 
 export type ActivationLookup =

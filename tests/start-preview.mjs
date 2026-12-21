@@ -332,6 +332,10 @@ const mock = http.createServer(async (req, res) => {
     const attempt = { ...body, idempotencyKey: req.headers['idempotency-key'] }
     mail.push(attempt)
     if (emailScenario.failApproval && /account has been approved/i.test(body.subject)) return send({ name: 'validation_error' }, 403)
+    // Activation links: the provider can refuse one outright or rate limit it.
+    const activationEmail = /account is ready/i.test(body.subject ?? '')
+    if (emailScenario.failActivation && activationEmail) return send({ name: 'validation_error' }, 403)
+    if (emailScenario.throttleActivation && activationEmail) return send({ name: 'rate_limit_exceeded' }, 429)
     const clientCopy = body.to?.includes('client@example.test')
     if (emailScenario.failClient && clientCopy) return send({ name: 'validation_error' }, 403)
     if (
@@ -356,6 +360,12 @@ const mock = http.createServer(async (req, res) => {
     profileEdits.delete(preparedAdviserId)
     // The retirement notice is deduplicated through the email log.
     for (let index = emailLog.length - 1; index >= 0; index--) if (emailLog[index].template_key === 'v1_retirement_notice') emailLog.splice(index, 1)
+    return send({ ok: true })
+  }
+  if (pathname === '/test/expire-activations') {
+    // Stands in for the 14 days passing: every link that has not been used is now out of date.
+    const past = new Date(Date.now() - 60_000).toISOString()
+    for (const row of activations) if (!row.used_at) row.expires_at = past
     return send({ ok: true })
   }
   if (req.url === '/test/fail-next') {
